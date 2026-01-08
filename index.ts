@@ -18,7 +18,7 @@ import {
 import { type Float, Float32, Utf8 } from "apache-arrow";
 import { pipeline } from "@huggingface/transformers";
 
-const { turndown } = new TurndownService();
+const turndownService = new TurndownService();
 const db = await lancedb.connect(
   path.join(os.homedir(), ".mcp-apple-notes", "data")
 );
@@ -157,9 +157,11 @@ return titles;
 };
 
 const getNoteDetailsByTitle = async (title: string) => {
+  // Use JSON.stringify to safely escape special characters in title
+  const escapedTitle = JSON.stringify(title);
   const note = await runJxa(
     `const app = Application('Notes');
-    const title = "${title}"
+    const title = ${escapedTitle};
     
     try {
         const note = app.notes.whose({name: title})[0];
@@ -206,7 +208,7 @@ export const indexNotes = async (notesTable: any) => {
       try {
         return {
           ...node,
-          content: turndown(node.content || ""), // this sometimes fails
+          content: turndownService.turndown(node.content || ""),
         };
       } catch (error) {
         return node;
