@@ -20,8 +20,11 @@ describe("Apple Notes Indexing", async () => {
   const func = new OnDeviceEmbeddingFunction();
 
   const notesSchema = LanceSchema({
+    id: func.sourceField(new Utf8()),
     title: func.sourceField(new Utf8()),
     content: func.sourceField(new Utf8()),
+    folder: func.sourceField(new Utf8()),
+    account: func.sourceField(new Utf8()),
     creation_date: func.sourceField(new Utf8()),
     modification_date: func.sourceField(new Utf8()),
     vector: func.vectorField(),
@@ -59,6 +62,8 @@ describe("Apple Notes Indexing", async () => {
         id: "1",
         title: "Test Note",
         content: "This is a test note content",
+        folder: "Test Folder",
+        account: "iCloud",
         creation_date: new Date().toISOString(),
         modification_date: new Date().toISOString(),
       },
@@ -83,5 +88,66 @@ describe("Apple Notes Indexing", async () => {
 
     assert.ok(results.length > 0, "Should return search results");
     assert.equal(results[0].title, "Test Note", "Should find the test note");
+  });
+
+  test("should support pagination in search", async () => {
+    const { notesTable } = await createNotesTable("test-notes");
+
+    await notesTable.add([
+      {
+        id: "1",
+        title: "Note 1",
+        content: "Test content",
+        folder: "Work",
+        account: "iCloud",
+        creation_date: new Date().toISOString(),
+        modification_date: new Date().toISOString(),
+      },
+      {
+        id: "2",
+        title: "Note 2",
+        content: "Test content",
+        folder: "Work",
+        account: "iCloud",
+        creation_date: new Date().toISOString(),
+        modification_date: new Date().toISOString(),
+      },
+    ]);
+
+    const firstPage = await searchAndCombineResults(notesTable, "test", { limit: 1, offset: 0 });
+    const secondPage = await searchAndCombineResults(notesTable, "test", { limit: 1, offset: 1 });
+
+    assert.ok(firstPage.length > 0, "First page should have results");
+    assert.ok(secondPage.length > 0, "Second page should have results");
+  });
+
+  test("should filter by folder", async () => {
+    const { notesTable } = await createNotesTable("test-notes");
+
+    await notesTable.add([
+      {
+        id: "1",
+        title: "Work Note",
+        content: "Work content",
+        folder: "Work",
+        account: "iCloud",
+        creation_date: new Date().toISOString(),
+        modification_date: new Date().toISOString(),
+      },
+      {
+        id: "2",
+        title: "Personal Note",
+        content: "Personal content",
+        folder: "Personal",
+        account: "iCloud",
+        creation_date: new Date().toISOString(),
+        modification_date: new Date().toISOString(),
+      },
+    ]);
+
+    const workResults = await searchAndCombineResults(notesTable, "content", { folder: "Work" });
+
+    assert.ok(workResults.length > 0, "Should have work results");
+    assert.ok(workResults.every((r: any) => r.folder === "Work"), "All results should be from Work folder");
   });
 });
