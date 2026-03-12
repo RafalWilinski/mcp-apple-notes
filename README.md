@@ -1,5 +1,7 @@
 # MCP Apple Notes
 
+[![MCPAmpel](https://img.shields.io/endpoint?url=https://mcpampel.com/badge/rafalwilinski/mcp-apple-notes.json)](https://mcpampel.com/repo/rafalwilinski/mcp-apple-notes)
+
 ![MCP Apple Notes](./images/logo.png)
 
 A [Model Context Protocol (MCP)](https://www.anthropic.com/news/model-context-protocol) server that enables semantic search and RAG (Retrieval Augmented Generation) over your Apple Notes. This allows AI assistants like Claude to search and reference your Apple Notes during conversations.
