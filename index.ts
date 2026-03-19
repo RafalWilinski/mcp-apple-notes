@@ -178,10 +178,7 @@ registerAppResource(
 const getNotes = async () => {
   const notes = await runJxa(`
     const app = Application('Notes');
-app.includeStandardAdditions = true;
-const notes = Array.from(app.notes());
-const titles = notes.map(note => note.properties().name);
-return titles;
+    return app.notes.name();
   `);
 
   return notes as string[];
@@ -263,6 +260,7 @@ export const indexNotes = async (
 ) => {
   const start = performance.now();
   let report = "";
+  if (job) appendJobLog(job, "Fetching note list from Apple Notes…");
   const allNotes = (await getNotes()) || [];
   const overallTotal = allNotes.length * 2; // fetch phase + embed/write phase (approx. 1 tick per note)
   const notesDetails: Array<{
