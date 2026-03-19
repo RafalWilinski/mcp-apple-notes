@@ -126,7 +126,17 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
       {
         name: "index-notes",
         description:
-          "Index all my Apple Notes for Semantic Search. Please tell the user that the sync takes couple of seconds up to couple of minutes depending on how many notes you have.",
+          "Non-blocking: starts Apple Notes indexing in the background and returns a jobId. Use index-notes-status / index-notes-logs to render progress & logs while continuing the conversation.",
+        inputSchema: {
+          type: "object",
+          properties: {},
+          required: [],
+        },
+      },
+      {
+        name: "index-notes-blocking",
+        description:
+          "Blocking (legacy): indexes Apple Notes and only returns when finished. Prefer index-notes (non-blocking) for UI + chat continuity.",
         inputSchema: {
           type: "object",
           properties: {},
@@ -497,11 +507,61 @@ server.setRequestHandler(CallToolRequestSchema, async (request, c) => {
       } catch (error) {
         return createTextResponse(error.message);
       }
-    } else if (name === "index-notes") {
+    } else if (name === "index-notes-blocking") {
       const { notesTable } = await createNotesTable();
       const { time, chunks, report, allNotes } = await indexNotes(notesTable, c);
       return createTextResponse(
         `Indexed ${chunks} notes chunks in ${time}ms. You can now search for them using the "search-notes" tool.`
+      );
+    } else if (name === "index-notes") {
+      // Alias to the non-blocking job starter so UIs can render and chat can continue.
+      const { notesTable } = await createNotesTable();
+
+      const jobId = `${Date.now().toString(36)}-${Math.random()
+        .toString(36)
+        .slice(2, 8)}`;
+      const job: IndexJob = {
+        id: jobId,
+        status: "queued",
+        progress: 0,
+        total: 0,
+        logs: [],
+      };
+      indexJobs.set(jobId, job);
+      updateJob(job, { status: "running", startedAt: Date.now() });
+      appendJobLog(job, `Job ${jobId} started.`);
+
+      void (async () => {
+        try {
+          const result = await indexNotes(notesTable, undefined, job);
+          updateJob(job, {
+            status: "completed",
+            finishedAt: Date.now(),
+            message: `Indexed ${result.chunks} chunks.`,
+          });
+          appendJobLog(job, `Completed. Indexed ${result.chunks} chunks.`);
+        } catch (err: any) {
+          const cancelled = job.cancelled === true;
+          updateJob(job, {
+            status: cancelled ? "cancelled" : "failed",
+            finishedAt: Date.now(),
+            error: err?.message ?? String(err),
+            message: cancelled ? "Cancelled." : "Failed.",
+          });
+          appendJobLog(
+            job,
+            cancelled ? "Cancelled." : `Failed: ${err?.message ?? String(err)}`
+          );
+        }
+      })();
+
+      return createTextResponse(
+        JSON.stringify({
+          jobId,
+          status: job.status,
+          message:
+            "Indexing started in background. Poll index-notes-status and index-notes-logs to update UI.",
+        })
       );
     } else if (name === "start-index-notes") {
       const { tableName } = StartIndexNotesSchema.parse(args);
