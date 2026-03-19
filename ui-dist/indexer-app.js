@@ -15674,4 +15674,8 @@ app.ontoolresult = (result) => {
   }
   startJob();
 };
-app.connect();
+app.connect().catch((err) => {
+  statusEl.textContent = `Connection error: ${err instanceof Error ? err.message : String(err)}`;
+  logEl.textContent = `app.connect() failed:
+${err instanceof Error ? err.stack ?? err.message : String(err)}`;
+});
