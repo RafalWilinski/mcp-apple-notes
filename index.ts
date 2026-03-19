@@ -21,13 +21,25 @@ import {
 } from "@modelcontextprotocol/ext-apps/server";
 
 const { turndown } = new TurndownService();
-const db = await lancedb.connect(
-  path.join(os.homedir(), ".mcp-apple-notes", "data")
-);
-const extractor = await pipeline(
-  "feature-extraction",
-  "Xenova/all-MiniLM-L6-v2"
-);
+
+// Heavy init (DB connect + embedding model) must be lazy, otherwise Claude Desktop
+// tool calls can appear to "hang" before the MCP App UI is even rendered.
+let dbPromise: Promise<lancedb.Connection> | null = null;
+let extractorPromise: Promise<any> | null = null;
+
+const getDb = async () => {
+  if (!dbPromise) {
+    dbPromise = lancedb.connect(path.join(os.homedir(), ".mcp-apple-notes", "data"));
+  }
+  return await dbPromise;
+};
+
+const getExtractor = async () => {
+  if (!extractorPromise) {
+    extractorPromise = pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2");
+  }
+  return await extractorPromise;
+};
 
 @register("openai")
 export class OnDeviceEmbeddingFunction extends EmbeddingFunction<string> {
@@ -41,10 +53,12 @@ export class OnDeviceEmbeddingFunction extends EmbeddingFunction<string> {
     return new Float32();
   }
   async computeQueryEmbeddings(data: string) {
+    const extractor = await getExtractor();
     const output = await extractor(data, { pooling: "mean" });
     return output.data as number[];
   }
   async computeSourceEmbeddings(data: string[]) {
+    const extractor = await getExtractor();
     return await Promise.all(
       data.map(async (item) => {
         const output = await extractor(item, { pooling: "mean" });
@@ -377,6 +391,7 @@ export const indexNotes = async (
 
 export const createNotesTable = async (overrideName?: string) => {
   const start = performance.now();
+  const db = await getDb();
   const notesTable = await db.createEmptyTable(
     overrideName || "notes",
     notesTableSchema,
@@ -461,6 +476,56 @@ const startIndexJob = async (notesTable: any) => {
   return jobId;
 };
 
+const createIndexJobShell = () => {
+  const jobId = `${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
+  const job: IndexJob = {
+    id: jobId,
+    status: "queued",
+    progress: 0,
+    total: 0,
+    logs: [],
+  };
+  indexJobs.set(jobId, job);
+  updateJob(job, { status: "running", startedAt: Date.now() });
+  appendJobLog(job, `Job ${jobId} started.`);
+  return job;
+};
+
+const startIndexJobLazy = async (tableName?: string) => {
+  const job = createIndexJobShell();
+
+  // Fire-and-forget: do heavy work after returning jobId so the MCP App UI can render instantly.
+  void (async () => {
+    try {
+      appendJobLog(job, "Initializing database/model…");
+      const { notesTable } = await createNotesTable(tableName);
+      const result = await indexNotes(notesTable, undefined, job);
+      updateJob(job, {
+        status: "completed",
+        finishedAt: Date.now(),
+        message: `Indexed ${result.chunks} chunks.`,
+      });
+      appendJobLog(job, `Completed. Indexed ${result.chunks} chunks.`);
+    } catch (err: any) {
+      const cancelled = job.cancelled === true;
+      updateJob(job, {
+        status: cancelled ? "cancelled" : "failed",
+        finishedAt: Date.now(),
+        error: err?.message ?? String(err),
+        message: cancelled ? "Cancelled." : "Failed.",
+      });
+      appendJobLog(
+        job,
+        cancelled ? "Cancelled." : `Failed: ${err?.message ?? String(err)}`
+      );
+    }
+  })();
+
+  return job.id;
+};
+
 server.tool("create-note", CreateNoteSchema.shape, async ({ title, content }) => {
   await createNote(title, content);
   return createTextResponse(`Created note "${title}" successfully.`);
@@ -503,15 +568,13 @@ registerAppTool(
     _meta: { ui: { resourceUri: INDEXER_RESOURCE_URI } },
   },
   async () => {
-    const { notesTable } = await createNotesTable();
-    const jobId = await startIndexJob(notesTable);
+    const jobId = await startIndexJobLazy();
     return createTextResponse(JSON.stringify({ jobId }));
   }
 );
 
 server.tool("start-index-notes", StartIndexNotesSchema.shape, async ({ tableName }) => {
-  const { notesTable } = await createNotesTable(tableName);
-  const jobId = await startIndexJob(notesTable);
+  const jobId = await startIndexJobLazy(tableName);
   return createTextResponse(JSON.stringify({ jobId }));
 });
 
