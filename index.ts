@@ -1,83 +1,108 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import * as lancedb from "@lancedb/lancedb";
 import { runJxa } from "run-jxa";
 import path from "node:path";
 import os from "node:os";
 import fs from "node:fs/promises";
-import TurndownService from "turndown";
-import {
-  EmbeddingFunction,
-  LanceSchema,
-  register,
-} from "@lancedb/lancedb/embedding";
-import { type Float, Float32, Utf8 } from "apache-arrow";
-import { pipeline } from "@huggingface/transformers";
 import {
   registerAppResource,
   registerAppTool,
   RESOURCE_MIME_TYPE,
 } from "@modelcontextprotocol/ext-apps/server";
 
-const { turndown } = new TurndownService();
-
-// Heavy init (DB connect + embedding model) must be lazy, otherwise Claude Desktop
-// tool calls can appear to "hang" before the MCP App UI is even rendered.
-let dbPromise: Promise<lancedb.Connection> | null = null;
+/**
+ * IMPORTANT: Claude Desktop calls "list tools" during startup.
+ * If we eagerly import heavy native deps (LanceDB) or load ML models here,
+ * Claude will show "Loading tools" and appear hung.
+ *
+ * So: everything heavyweight is lazy-loaded.
+ */
+let dbPromise: Promise<any> | null = null;
 let extractorPromise: Promise<any> | null = null;
+let turndownPromise: Promise<(html: string) => string> | null = null;
+let notesTableSchemaPromise: Promise<any> | null = null;
 
 const getDb = async () => {
   if (!dbPromise) {
-    dbPromise = lancedb.connect(path.join(os.homedir(), ".mcp-apple-notes", "data"));
+    dbPromise = (async () => {
+      const lancedb = await import("@lancedb/lancedb");
+      return await lancedb.connect(
+        path.join(os.homedir(), ".mcp-apple-notes", "data")
+      );
+    })();
   }
   return await dbPromise;
 };
 
 const getExtractor = async () => {
   if (!extractorPromise) {
-    extractorPromise = pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2");
+    extractorPromise = (async () => {
+      const { pipeline } = await import("@huggingface/transformers");
+      return await pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2");
+    })();
   }
   return await extractorPromise;
 };
 
-@register("openai")
-export class OnDeviceEmbeddingFunction extends EmbeddingFunction<string> {
-  toJSON(): object {
-    return {};
+const getTurndown = async () => {
+  if (!turndownPromise) {
+    turndownPromise = (async () => {
+      const { default: TurndownService } = await import("turndown");
+      const service = new TurndownService();
+      return (html: string) => service.turndown(html);
+    })();
   }
-  ndims() {
-    return 384;
-  }
-  embeddingDataType(): Float {
-    return new Float32();
-  }
-  async computeQueryEmbeddings(data: string) {
-    const extractor = await getExtractor();
-    const output = await extractor(data, { pooling: "mean" });
-    return output.data as number[];
-  }
-  async computeSourceEmbeddings(data: string[]) {
-    const extractor = await getExtractor();
-    return await Promise.all(
-      data.map(async (item) => {
-        const output = await extractor(item, { pooling: "mean" });
+  return await turndownPromise;
+};
 
-        return output.data as number[];
-      })
-    );
+const getNotesTableSchema = async () => {
+  if (!notesTableSchemaPromise) {
+    notesTableSchemaPromise = (async () => {
+      const { EmbeddingFunction, LanceSchema, register } = await import(
+        "@lancedb/lancedb/embedding"
+      );
+      const { Float32, Utf8 } = await import("apache-arrow");
+
+      @register("openai")
+      class OnDeviceEmbeddingFunction extends (EmbeddingFunction as any)<string> {
+        toJSON(): object {
+          return {};
+        }
+        ndims() {
+          return 384;
+        }
+        embeddingDataType() {
+          return new Float32();
+        }
+        async computeQueryEmbeddings(data: string) {
+          const extractor = await getExtractor();
+          const output = await extractor(data, { pooling: "mean" });
+          return output.data as number[];
+        }
+        async computeSourceEmbeddings(data: string[]) {
+          const extractor = await getExtractor();
+          return await Promise.all(
+            data.map(async (item) => {
+              const output = await extractor(item, { pooling: "mean" });
+              return output.data as number[];
+            })
+          );
+        }
+      }
+
+      const func = new OnDeviceEmbeddingFunction();
+      return LanceSchema({
+        title: func.sourceField(new Utf8()),
+        content: func.sourceField(new Utf8()),
+        creation_date: func.sourceField(new Utf8()),
+        modification_date: func.sourceField(new Utf8()),
+        vector: func.vectorField(),
+      });
+    })();
   }
-}
-
-const func = new OnDeviceEmbeddingFunction();
-
-const notesTableSchema = LanceSchema({
-  title: func.sourceField(new Utf8()),
-  content: func.sourceField(new Utf8()),
-  creation_date: func.sourceField(new Utf8()),
-  modification_date: func.sourceField(new Utf8()),
-  vector: func.vectorField(),
-});
+  return await notesTableSchemaPromise;
+};
 
 const QueryNotesSchema = z.object({
   query: z.string(),
@@ -303,23 +328,28 @@ export const indexNotes = async (
 
   const chunks = notesDetails
     .filter((n) => n.title)
-    .map((node) => {
-      try {
-        return {
-          ...node,
-          content: turndown(node.content || ""), // this sometimes fails
-        };
-      } catch (error) {
-        return node;
-      }
-    })
+    .map((node) => ({ ...node }))
     .map((note, index) => ({
       id: index.toString(),
       title: note.title,
-      content: note.content, // turndown(note.content || ""),
+      content: note.content,
       creation_date: note.creation_date,
       modification_date: note.modification_date,
     }));
+
+  // Convert HTML -> Markdown late, and tolerate failures.
+  try {
+    const td = await getTurndown();
+    for (const chunk of chunks) {
+      try {
+        chunk.content = td(chunk.content || "");
+      } catch {
+        // keep original
+      }
+    }
+  } catch {
+    // ignore turndown load errors
+  }
 
   // Embedding + add can be the slowest step. Batch it so we can report progress
   // and avoid one huge compute block.
@@ -392,6 +422,7 @@ export const indexNotes = async (
 export const createNotesTable = async (overrideName?: string) => {
   const start = performance.now();
   const db = await getDb();
+  const notesTableSchema = await getNotesTableSchema();
   const notesTable = await db.createEmptyTable(
     overrideName || "notes",
     notesTableSchema,
@@ -403,6 +434,7 @@ export const createNotesTable = async (overrideName?: string) => {
 
   const indices = await notesTable.listIndices();
   if (!indices.find((index) => index.name === "content_idx")) {
+    const lancedb = await import("@lancedb/lancedb");
     await notesTable.createIndex("content", {
       config: lancedb.Index.fts(),
       replace: true,
@@ -626,7 +658,7 @@ console.error("Local Machine MCP Server running on stdio");
  * The results are combined using RRF
  */
 export const searchAndCombineResults = async (
-  notesTable: lancedb.Table,
+  notesTable: any,
   query: string,
   limit = 20
 ) => {
