@@ -9,7 +9,7 @@
   "license": "ISC",
   "scripts": {
     "build": "bun build index.ts --outdir dist --target node",
-    "build:ui": "bun build ui/indexer-app.ts --outdir ui-dist --target browser --format esm --bundle",
+    "build:ui": "bun build ui/indexer-app.ts --outdir ui-dist --target browser --format iife --bundle",
     "start": "bun index.ts",
     "purge-db": "rm -rf ~/.mcp-apple-notes",
     "test": "npx tsx index.test.ts"

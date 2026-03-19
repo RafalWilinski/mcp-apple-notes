@@ -171,7 +171,7 @@ registerAppResource(
     }
     html = html.replace(
       "<!--BUNDLE-->",
-      `<script type="module">\n${js}\n</script>`
+      `<script>\n${js}\n</script>`
     );
     return {
       contents: [
