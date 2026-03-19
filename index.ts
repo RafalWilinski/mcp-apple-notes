@@ -185,20 +185,54 @@ const getNoteDetailsByTitle = async (title: string) => {
   };
 };
 
-export const indexNotes = async (notesTable: any) => {
+const maybeSendProgress = async (
+  extra: any | undefined,
+  progress: number,
+  total: number,
+  message?: string
+) => {
+  const token = extra?._meta?.progressToken;
+  if (token === undefined) return;
+  await extra.sendNotification({
+    method: "notifications/progress",
+    params: {
+      progressToken: token,
+      progress,
+      total,
+      message,
+    },
+  });
+};
+
+export const indexNotes = async (notesTable: any, extra?: any) => {
   const start = performance.now();
   let report = "";
   const allNotes = (await getNotes()) || [];
-  const notesDetails = await Promise.all(
-    allNotes.map((note) => {
-      try {
-        return getNoteDetailsByTitle(note);
-      } catch (error) {
-        report += `Error getting note details for ${note}: ${error.message}\n`;
-        return {} as any;
-      }
-    })
-  );
+  const notesDetails: Array<{
+    title: string;
+    content: string;
+    creation_date: string;
+    modification_date: string;
+  }> = [];
+
+  // Progress reports are per-note so UIs can show a determinate bar.
+  await maybeSendProgress(extra, 0, allNotes.length, "Starting notes indexing…");
+  for (let i = 0; i < allNotes.length; i++) {
+    const noteTitle = allNotes[i];
+    try {
+      const details = await getNoteDetailsByTitle(noteTitle);
+      notesDetails.push(details);
+    } catch (error: any) {
+      report += `Error getting note details for ${noteTitle}: ${error?.message ?? error}\n`;
+      notesDetails.push({} as any);
+    }
+    await maybeSendProgress(
+      extra,
+      i + 1,
+      allNotes.length,
+      `Fetched ${i + 1}/${allNotes.length} notes…`
+    );
+  }
 
   const chunks = notesDetails
     .filter((n) => n.title)
@@ -220,7 +254,19 @@ export const indexNotes = async (notesTable: any) => {
       modification_date: note.modification_date,
     }));
 
+  await maybeSendProgress(
+    extra,
+    allNotes.length,
+    allNotes.length,
+    "Writing embeddings/index to database…"
+  );
   await notesTable.add(chunks);
+  await maybeSendProgress(
+    extra,
+    allNotes.length,
+    allNotes.length,
+    "Indexing complete."
+  );
 
   return {
     chunks: chunks.length,
@@ -296,7 +342,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, c) => {
         return createTextResponse(error.message);
       }
     } else if (name === "index-notes") {
-      const { time, chunks, report, allNotes } = await indexNotes(notesTable);
+      const { time, chunks, report, allNotes } = await indexNotes(notesTable, c);
       return createTextResponse(
         `Indexed ${chunks} notes chunks in ${time}ms. You can now search for them using the "search-notes" tool.`
       );

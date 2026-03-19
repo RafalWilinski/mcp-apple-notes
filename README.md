@@ -62,6 +62,10 @@ Important: Replace `<YOUR_USER_NAME>` with your actual username.
 
 4. Start by indexing your notes. Ask Claude to index your notes by saying something like: "Index my notes" or "Index my Apple Notes".
 
+## Progress UI (mcp-app)
+
+The `index-notes` tool now emits standard MCP progress notifications (`notifications/progress`) when the client requests them (via `_meta.progressToken`). In `mcp-app`, you can render a determinate progress bar by passing an `onprogress` callback to the tool call.
+
 ## Troubleshooting
 
 To see logs:
