@@ -9,7 +9,7 @@
   "license": "ISC",
   "scripts": {
     "build": "bun build index.ts --outdir dist --target node",
-    "build:ui": "bun build ui/indexer-app.ts --outdir ui-dist --target browser --format iife --bundle",
+    "build:ui": "vite build",
     "start": "bun index.ts",
     "purge-db": "rm -rf ~/.mcp-apple-notes",
     "test": "npx tsx index.test.ts"
@@ -29,6 +29,8 @@
     "zod": "^4"
   },
   "devDependencies": {
-    "@types/turndown": "^5.0.5"
+    "@types/turndown": "^5.0.5",
+    "vite": "^8.0.0",
+    "vite-plugin-singlefile": "^2.3.2"
   }
 }

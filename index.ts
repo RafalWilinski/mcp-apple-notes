@@ -160,21 +160,13 @@ registerAppResource(
   INDEXER_RESOURCE_URI,
   { mimeType: RESOURCE_MIME_TYPE },
   async () => {
-    // Build single-file HTML by inlining the bundled JS.
-    const htmlPath = path.join(import.meta.dirname, "ui", "indexer.html");
-    const jsPath = path.join(import.meta.dirname, "ui-dist", "indexer-app.js");
-    let html = await fs.readFile(htmlPath, "utf-8");
-    let js = "";
+    const htmlPath = path.join(import.meta.dirname, "ui-dist", "ui", "indexer.html");
+    let html: string;
     try {
-      js = await fs.readFile(jsPath, "utf-8");
+      html = await fs.readFile(htmlPath, "utf-8");
     } catch {
-      js =
-        "document.body.innerHTML = '<pre style=\"font:12px ui-monospace; padding:16px\">Missing dist/ui/indexer-app.js. Run: bun run build:ui</pre>';";
+      html = `<html><body><pre style="font:12px ui-monospace;padding:16px">Missing ui-dist/indexer.html. Run: bun run build:ui</pre></body></html>`;
     }
-    html = html.replace(
-      "<!--BUNDLE-->",
-      `<script>\n${js}\n</script>`
-    );
     return {
       contents: [
         { uri: INDEXER_RESOURCE_URI, mimeType: RESOURCE_MIME_TYPE, text: html },
