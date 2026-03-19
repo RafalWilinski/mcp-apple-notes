@@ -1,10 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { runJxa } from "run-jxa";
 import path from "node:path";
 import os from "node:os";
 import fs from "node:fs/promises";
+import http from "node:http";
 import {
   registerAppResource,
   registerAppTool,
@@ -654,9 +656,37 @@ server.tool("cancel-index-notes", JobIdSchema.shape, async ({ jobId }) => {
   return createTextResponse(JSON.stringify({ jobId: job.id, cancelled: true }));
 });
 
-// Start the server
-await server.connect(new StdioServerTransport());
-console.error("Local Machine MCP Server running on stdio");
+// Start the server — HTTP mode for MCP Apps UI, stdio as fallback
+const PORT = parseInt(process.env.MCP_PORT ?? "3741");
+
+if (process.argv.includes("--stdio")) {
+  await server.connect(new StdioServerTransport());
+  console.error("MCP server running on stdio");
+} else {
+  const httpServer = http.createServer(async (req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id");
+    if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
+    if (req.url === "/mcp") {
+      const chunks: Buffer[] = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", async () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+        const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+        res.on("close", () => transport.close());
+        await server.connect(transport);
+        await transport.handleRequest(req, res, body);
+      });
+    } else {
+      res.writeHead(404); res.end();
+    }
+  });
+  httpServer.listen(PORT, () => {
+    console.error(`MCP server running on http://localhost:${PORT}/mcp`);
+    console.error(`Expose with: npx cloudflared tunnel --url http://localhost:${PORT}`);
+  });
+}
 
 /**
  * Search for notes by title or content using both vector and FTS search.
