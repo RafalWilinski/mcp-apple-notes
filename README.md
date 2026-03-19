@@ -46,9 +46,9 @@ bun install
 ```json
 {
   "mcpServers": {
-    "local-machine": {
+    "apple-notes": {
       "command": "/Users/<YOUR_USER_NAME>/.bun/bin/bun",
-      "args": ["/Users/<YOUR_USER_NAME>/apple-notes-mcp/index.ts"]
+      "args": ["/Users/<YOUR_USER_NAME>/mcp-apple-notes/index.ts", "--stdio"]
     }
   }
 }
@@ -56,22 +56,30 @@ bun install
 
 Important: Replace `<YOUR_USER_NAME>` with your actual username.
 
-3. Restart Claude desktop app. You should see this:
+3. Build the UI bundle:
+
+```bash
+bun run build:ui
+```
+
+4. Restart Claude desktop app. You should see this:
 
 ![Claude MCP Connection Status](./images/verify_installation.png)
 
-4. Start by indexing your notes. Ask Claude to index your notes by saying something like: "Index my notes" or "Index my Apple Notes".
+5. Start by indexing your notes. Ask Claude to index your notes by saying something like: "Index my notes" or "Index my Apple Notes".
 
-## Progress UI (mcp-app)
+## Indexing UI
 
-The `index-notes` tool now emits standard MCP progress notifications (`notifications/progress`) when the client requests them (via `_meta.progressToken`). In `mcp-app`, you can render a determinate progress bar by passing an `onprogress` callback to the tool call.
+The `index-notes` tool opens an inline MCP App UI panel inside Claude Desktop showing a live progress bar, status, and log stream. Indexing runs in the background — it does not block the conversation. You can cancel an in-progress job from the UI at any time.
+
+The embedding model (`all-MiniLM-L6-v2`) is pre-warmed at server startup so it is ready before the first `index-notes` call.
 
 ## Troubleshooting
 
 To see logs:
 
 ```bash
-tail -n 50 -f ~/Library/Logs/Claude/mcp-server-local-machine.log
+tail -n 50 -f ~/Library/Logs/Claude/mcp-server-apple-notes.log
 # or
 tail -n 50 -f ~/Library/Logs/Claude/mcp.log
 ```
