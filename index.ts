@@ -290,6 +290,17 @@ const maybeSendProgress = async (
   });
 };
 
+const maybeSendMessage = async (extra: any | undefined, message: string) => {
+  if (!extra?.sendNotification) return;
+  await extra.sendNotification({
+    method: "notifications/message",
+    params: {
+      level: "info",
+      data: message,
+    },
+  });
+};
+
 const appendJobLog = (job: IndexJob, line: string) => {
   job.logs.push(line);
   // keep memory bounded
@@ -323,6 +334,7 @@ export const indexNotes = async (
     overallTotal,
     "Starting notes indexing…"
   );
+  await maybeSendMessage(extra, "Starting notes indexing…");
   if (job) {
     updateJob(job, {
       status: "running",
@@ -351,6 +363,13 @@ export const indexNotes = async (
       overallTotal,
       `Fetched ${i + 1}/${allNotes.length} notes…`
     );
+    // Rate-limit chatty logs: every ~25 notes plus the last one.
+    if (i === allNotes.length - 1 || (i + 1) % 25 === 0) {
+      await maybeSendMessage(
+        extra,
+        `Fetched ${i + 1}/${allNotes.length} notes…`
+      );
+    }
     if (job) {
       updateJob(job, {
         progress: i + 1,
@@ -386,6 +405,7 @@ export const indexNotes = async (
   const batchSize = 16;
   let written = 0;
   await maybeSendProgress(extra, allNotes.length, overallTotal, "Embedding and writing to database…");
+  await maybeSendMessage(extra, "Embedding and writing to database…");
   if (job) {
     updateJob(job, {
       progress: allNotes.length,
@@ -409,6 +429,12 @@ export const indexNotes = async (
       overallTotal,
       `Embedded/wrote ${written}/${chunks.length} chunks…`
     );
+    if (written === chunks.length || written % (batchSize * 10) === 0) {
+      await maybeSendMessage(
+        extra,
+        `Embedded/wrote ${written}/${chunks.length} chunks…`
+      );
+    }
     if (job) {
       updateJob(job, {
         progress: embedProgress,
@@ -424,6 +450,7 @@ export const indexNotes = async (
     overallTotal,
     "Indexing complete."
   );
+  await maybeSendMessage(extra, "Indexing complete.");
   if (job) {
     updateJob(job, {
       progress: overallTotal,
