@@ -112,6 +112,11 @@ const GetNoteSchema = z.object({
   title: z.string(),
 });
 
+const CreateNoteSchema = z.object({
+  title: z.string(),
+  content: z.string(),
+});
+
 const StartIndexNotesSchema = z.object({
   tableName: z.string().optional(),
 });
@@ -703,8 +708,3 @@ export const searchAndCombineResults = async (
 
   return results;
 };
-
-const CreateNoteSchema = z.object({
-  title: z.string(),
-  content: z.string(),
-});
