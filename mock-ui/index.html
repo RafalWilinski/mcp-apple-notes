@@ -7,29 +7,43 @@
     <style>
       :root {
         color-scheme: light dark;
-        --bg: #0b0f17;
-        --panel: rgba(255, 255, 255, 0.06);
-        --text: rgba(255, 255, 255, 0.92);
-        --muted: rgba(255, 255, 255, 0.65);
-        --border: rgba(255, 255, 255, 0.12);
-        --accent: #7c5cff;
-        --accent2: #22c55e;
-        --shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
-        --radius: 14px;
+        --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+          "SF Pro Text", "SF Pro Display", Segoe UI, Roboto, Arial,
+          "Apple Color Emoji", "Segoe UI Emoji";
         --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
           "Liberation Mono", "Courier New", monospace;
-        --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial,
-          "Apple Color Emoji", "Segoe UI Emoji";
+
+        /* Apple Notes-ish light mode defaults */
+        --bg: #f2f2f7;
+        --paper: #ffffff;
+        --paper2: #fbfbfd;
+        --text: rgba(0, 0, 0, 0.88);
+        --muted: rgba(0, 0, 0, 0.55);
+        --border: rgba(60, 60, 67, 0.18);
+        --shadow: 0 24px 80px rgba(0, 0, 0, 0.12);
+        --radius: 16px;
+
+        --accent: #ffcc00; /* Notes yellow */
+        --accent2: #ff9f0a; /* iOS orange */
+        --chrome: rgba(255, 255, 255, 0.76);
       }
 
       @media (prefers-color-scheme: light) {
         :root {
-          --bg: #f6f7fb;
-          --panel: rgba(0, 0, 0, 0.04);
-          --text: rgba(0, 0, 0, 0.88);
-          --muted: rgba(0, 0, 0, 0.6);
-          --border: rgba(0, 0, 0, 0.12);
-          --shadow: 0 24px 80px rgba(0, 0, 0, 0.12);
+          /* already light */
+        }
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #000000;
+          --paper: #1c1c1e;
+          --paper2: #2c2c2e;
+          --text: rgba(255, 255, 255, 0.92);
+          --muted: rgba(255, 255, 255, 0.66);
+          --border: rgba(84, 84, 88, 0.65);
+          --shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+          --chrome: rgba(28, 28, 30, 0.72);
         }
       }
 
@@ -38,18 +52,13 @@
         min-height: 100vh;
         font-family: var(--sans);
         background: radial-gradient(
-            1200px 600px at 20% 10%,
-            rgba(124, 92, 255, 0.22),
+            900px 520px at 20% 0%,
+            rgba(255, 204, 0, 0.18),
             transparent 55%
           ),
           radial-gradient(
-            900px 500px at 80% 0%,
-            rgba(34, 197, 94, 0.14),
-            transparent 50%
-          ),
-          radial-gradient(
-            900px 700px at 70% 90%,
-            rgba(124, 92, 255, 0.12),
+            1000px 620px at 80% 10%,
+            rgba(255, 159, 10, 0.12),
             transparent 55%
           ),
           var(--bg);
@@ -61,12 +70,10 @@
 
       .card {
         width: min(760px, 100%);
-        background: var(--panel);
+        background: linear-gradient(180deg, var(--paper), var(--paper2));
         border: 1px solid var(--border);
         border-radius: var(--radius);
         box-shadow: var(--shadow);
-        backdrop-filter: blur(10px);
-        -webkit-backdrop-filter: blur(10px);
         overflow: hidden;
       }
 
@@ -77,6 +84,9 @@
         justify-content: space-between;
         gap: 12px;
         border-bottom: 1px solid var(--border);
+        background: var(--chrome);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
       }
 
       .title {
@@ -121,7 +131,7 @@
         border: 1px solid var(--border);
         border-radius: 999px;
         color: var(--muted);
-        background: rgba(0, 0, 0, 0.06);
+        background: color-mix(in srgb, var(--paper) 70%, transparent);
       }
 
       .barWrap {
@@ -130,7 +140,7 @@
         border: 1px solid var(--border);
         overflow: hidden;
         position: relative;
-        background: rgba(0, 0, 0, 0.08);
+        background: color-mix(in srgb, var(--paper2) 70%, transparent);
       }
 
       .bar {
@@ -150,7 +160,7 @@
       button {
         appearance: none;
         border: 1px solid var(--border);
-        background: rgba(0, 0, 0, 0.08);
+        background: color-mix(in srgb, var(--paper2) 75%, transparent);
         color: var(--text);
         padding: 10px 12px;
         border-radius: 10px;
@@ -159,7 +169,7 @@
       }
 
       button:hover {
-        background: rgba(0, 0, 0, 0.12);
+        background: color-mix(in srgb, var(--paper2) 65%, transparent);
       }
 
       button:disabled {
@@ -181,7 +191,7 @@
         padding: 10px 10px;
         border-radius: 10px;
         border: 1px solid var(--border);
-        background: rgba(0, 0, 0, 0.08);
+        background: color-mix(in srgb, var(--paper2) 75%, transparent);
         color: var(--text);
         font-family: var(--mono);
       }
@@ -190,7 +200,7 @@
         border: 1px solid var(--border);
         border-radius: 12px;
         padding: 12px;
-        background: rgba(0, 0, 0, 0.06);
+        background: color-mix(in srgb, var(--paper2) 75%, transparent);
         font-family: var(--mono);
         font-size: 12px;
         color: var(--muted);
