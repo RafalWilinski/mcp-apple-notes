@@ -184,6 +184,25 @@ const getNotes = async () => {
   return notes as string[];
 };
 
+const getAllNoteDetails = async () => {
+  const notes = await runJxa(`
+    const app = Application('Notes');
+    return app.notes().map(note => JSON.stringify({
+      title: note.name(),
+      content: note.body(),
+      creation_date: note.creationDate().toLocaleString(),
+      modification_date: note.modificationDate().toLocaleString()
+    }));
+  `);
+
+  return (notes as string[]).map((n) => JSON.parse(n)) as Array<{
+    title: string;
+    content: string;
+    creation_date: string;
+    modification_date: string;
+  }>;
+};
+
 const getNoteDetailsByTitle = async (title: string) => {
   const note = await runJxa(
     `const app = Application('Notes');
@@ -260,68 +279,21 @@ export const indexNotes = async (
 ) => {
   const start = performance.now();
   let report = "";
-  if (job) appendJobLog(job, "Fetching note list from Apple Notes…");
-  const allNotes = (await getNotes()) || [];
-  const overallTotal = allNotes.length * 2; // fetch phase + embed/write phase (approx. 1 tick per note)
-  const notesDetails: Array<{
-    title: string;
-    content: string;
-    creation_date: string;
-    modification_date: string;
-  }> = [];
+  if (job) appendJobLog(job, "Fetching notes from Apple Notes…");
+  const notesDetails = await getAllNoteDetails();
+  const overallTotal = notesDetails.length;
 
-  // Progress reports are per-note so UIs can show a determinate bar.
-  await maybeSendProgress(
-    extra,
-    0,
-    overallTotal,
-    "Starting notes indexing…"
-  );
-  await maybeSendMessage(extra, "Starting notes indexing…");
   if (job) {
     updateJob(job, {
       status: "running",
       progress: 0,
       total: overallTotal,
-      message: "Starting notes indexing…",
+      message: `Fetched ${notesDetails.length} notes. Embedding…`,
     });
-    appendJobLog(job, "Starting notes indexing…");
+    appendJobLog(job, `Fetched ${notesDetails.length} notes. Embedding…`);
   }
-  for (let i = 0; i < allNotes.length; i++) {
-    if (job?.cancelled) {
-      appendJobLog(job, "Cancelled.");
-      throw new Error("Indexing cancelled");
-    }
-    const noteTitle = allNotes[i];
-    try {
-      const details = await getNoteDetailsByTitle(noteTitle);
-      notesDetails.push(details);
-    } catch (error: any) {
-      report += `Error getting note details for ${noteTitle}: ${error?.message ?? error}\n`;
-      notesDetails.push({} as any);
-    }
-    await maybeSendProgress(
-      extra,
-      i + 1,
-      overallTotal,
-      `Fetched ${i + 1}/${allNotes.length} notes…`
-    );
-    // Rate-limit chatty logs: every ~25 notes plus the last one.
-    if (i === allNotes.length - 1 || (i + 1) % 25 === 0) {
-      await maybeSendMessage(
-        extra,
-        `Fetched ${i + 1}/${allNotes.length} notes…`
-      );
-    }
-    if (job) {
-      updateJob(job, {
-        progress: i + 1,
-        total: overallTotal,
-        message: `Fetched ${i + 1}/${allNotes.length} notes…`,
-      });
-      appendJobLog(job, `Fetched ${i + 1}/${allNotes.length} notes…`);
-    }
-  }
+  await maybeSendProgress(extra, 0, overallTotal, "Starting notes indexing…");
+  await maybeSendMessage(extra, "Starting notes indexing…");
 
   const chunks = notesDetails
     .filter((n) => n.title)
@@ -352,11 +324,11 @@ export const indexNotes = async (
   // and avoid one huge compute block.
   const batchSize = 16;
   let written = 0;
-  await maybeSendProgress(extra, allNotes.length, overallTotal, "Embedding and writing to database…");
+  await maybeSendProgress(extra, notesDetails.length, overallTotal, "Embedding and writing to database…");
   await maybeSendMessage(extra, "Embedding and writing to database…");
   if (job) {
     updateJob(job, {
-      progress: allNotes.length,
+      progress: notesDetails.length,
       total: overallTotal,
       message: "Embedding and writing to database…",
     });
@@ -370,7 +342,7 @@ export const indexNotes = async (
     const batch = chunks.slice(i, i + batchSize);
     await notesTable.add(batch);
     written += batch.length;
-    const embedProgress = allNotes.length + Math.min(written, allNotes.length);
+    const embedProgress = notesDetails.length + Math.min(written, notesDetails.length);
     await maybeSendProgress(
       extra,
       embedProgress,
@@ -411,7 +383,7 @@ export const indexNotes = async (
   return {
     chunks: chunks.length,
     report,
-    allNotes: allNotes.length,
+    allNotes: notesDetails.length,
     time: performance.now() - start,
   };
 };
