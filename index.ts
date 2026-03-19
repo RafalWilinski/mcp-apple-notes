@@ -530,8 +530,11 @@ const startIndexJobLazy = async (tableName?: string) => {
   // Fire-and-forget: do heavy work after returning jobId so the MCP App UI can render instantly.
   void (async () => {
     try {
-      appendJobLog(job, "Initializing database/model…");
+      appendJobLog(job, "Loading embedding model…");
+      await getExtractor();
+      appendJobLog(job, "Model ready. Connecting to database…");
       const { notesTable } = await createNotesTable(tableName);
+      appendJobLog(job, "Database ready.");
       const result = await indexNotes(notesTable, undefined, job);
       updateJob(job, {
         status: "completed",
@@ -654,6 +657,8 @@ const PORT = parseInt(process.env.MCP_PORT ?? "3741");
 if (process.argv.includes("--stdio")) {
   await server.connect(new StdioServerTransport());
   console.error("MCP server running on stdio");
+  // Pre-warm the ONNX model in the background so it's ready before the user calls index-notes
+  void getExtractor().then(() => console.error("Model pre-warm complete")).catch(() => {});
 } else {
   const httpServer = http.createServer(async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
