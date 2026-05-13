@@ -283,15 +283,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request, c) => {
       await createNote(title, content);
       return createTextResponse(`Created note "${title}" successfully.`);
     } else if (name === "list-notes") {
+      const titles = await getNotes();
       return createTextResponse(
-        `There are ${await notesTable.countRows()} notes in your Apple Notes database.`
+        `${titles.length} notes:\n${titles.join("\n")}`
       );
     } else if (name == "get-note") {
       try {
         const { title } = GetNoteSchema.parse(args);
         const note = await getNoteDetailsByTitle(title);
 
-        return createTextResponse(`${note}`);
+        return createTextResponse(JSON.stringify(note, null, 2));
       } catch (error) {
         return createTextResponse(error.message);
       }
