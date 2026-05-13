@@ -185,20 +185,38 @@ const getNoteDetailsByTitle = async (title: string) => {
   };
 };
 
+const getAllNoteDetails = async () => {
+  const raw = await runJxa(`
+    const app = Application('Notes');
+    app.includeStandardAdditions = true;
+    const notes = Array.from(app.notes());
+    const results = notes.map(note => {
+      try {
+        return {
+          title: note.name(),
+          content: note.body(),
+          creation_date: note.creationDate().toLocaleString(),
+          modification_date: note.modificationDate().toLocaleString()
+        };
+      } catch (e) {
+        return null;
+      }
+    }).filter(n => n !== null);
+    return JSON.stringify(results);
+  `);
+
+  return JSON.parse(raw as string) as {
+    title: string;
+    content: string;
+    creation_date: string;
+    modification_date: string;
+  }[];
+};
+
 export const indexNotes = async (notesTable: any) => {
   const start = performance.now();
   let report = "";
-  const allNotes = (await getNotes()) || [];
-  const notesDetails = await Promise.all(
-    allNotes.map((note) => {
-      try {
-        return getNoteDetailsByTitle(note);
-      } catch (error) {
-        report += `Error getting note details for ${note}: ${error.message}\n`;
-        return {} as any;
-      }
-    })
-  );
+  const notesDetails = await getAllNoteDetails();
 
   const chunks = notesDetails
     .filter((n) => n.title)
@@ -206,7 +224,7 @@ export const indexNotes = async (notesTable: any) => {
       try {
         return {
           ...node,
-          content: turndown(node.content || ""), // this sometimes fails
+          content: turndown(node.content || ""),
         };
       } catch (error) {
         return node;
@@ -215,17 +233,22 @@ export const indexNotes = async (notesTable: any) => {
     .map((note, index) => ({
       id: index.toString(),
       title: note.title,
-      content: note.content, // turndown(note.content || ""),
+      content: note.content,
       creation_date: note.creation_date,
       modification_date: note.modification_date,
     }));
 
-  await notesTable.add(chunks);
+  // Add in batches to avoid overwhelming the embedding model
+  const BATCH_SIZE = 20;
+  for (let i = 0; i < chunks.length; i += BATCH_SIZE) {
+    const batch = chunks.slice(i, i + BATCH_SIZE);
+    await notesTable.add(batch);
+  }
 
   return {
     chunks: chunks.length,
     report,
-    allNotes: allNotes.length,
+    allNotes: notesDetails.length,
     time: performance.now() - start,
   };
 };
